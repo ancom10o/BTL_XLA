@@ -1,22 +1,12 @@
+
 from imutils.perspective import four_point_transform
 from imutils import contours
 import numpy as np
 import imutils
 import cv2
 
-# ---------------------------------------------------
-# 0. Cấu hình: dùng ảnh hay dùng camera
-# ---------------------------------------------------
-USE_CAMERA = True  # <-- Đổi True để dùng camera, False để dùng file
+IMAGE_PATH = "images/image3.png"   # <-- sửa lại nếu file ở chỗ khác
 
-# ---------------------------------------------------
-# 1. Đường dẫn ảnh cần chấm (khi không dùng camera)
-# ---------------------------------------------------
-IMAGE_PATH = "images/image1.png"   # <-- sửa lại nếu file ở chỗ khác
-
-# ---------------------------------------------------
-# 2. Đáp án đúng (0=A, 1=B, 2=C, 3=D, 4=E)
-# ---------------------------------------------------
 ANSWER_KEY = {
     0: 1,  # Q1 -> B
     1: 4,  # Q2 -> E
@@ -25,74 +15,21 @@ ANSWER_KEY = {
     4: 1   # Q5 -> B
 }
 ROWS = len(ANSWER_KEY)
-CHOICES_PER_Q = 5  # A..E
-
-# chuẩn hóa kích thước cho ổn định
-TARGET_W, TARGET_H = 800, 1200
+CHOICES_PER_Q = 5
 
 # ---------------------------------------------------
-# Hàm lấy ảnh từ camera khi USE_CAMERA = True
+# 3. Đọc ảnh + Canny
 # ---------------------------------------------------
-def capture_from_camera(cam_index=1):
-    cap = cv2.VideoCapture(cam_index)
-    if not cap.isOpened():
-        raise RuntimeError("Không mở được camera")
+image = cv2.imread(IMAGE_PATH)
+if image is None:
+    raise FileNotFoundError(f"Không đọc được ảnh: {IMAGE_PATH}")
 
-    print("[INFO] Mở camera. Nhấn phím 'c' để chụp, 'q' để thoát.")
-
-    captured_frame = None
-    while True:
-        ret, frame = cap.read()
-        if not ret:
-            print("[WARN] Không đọc được khung hình từ camera.")
-            break
-
-        # Hiển thị hướng dẫn trên khung hình
-        disp = frame.copy()
-        cv2.putText(
-            disp, "Nhan 'c' de chup, 'q' de thoat",
-            (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2
-        )
-
-        cv2.imshow("Camera", disp)
-        key = cv2.waitKey(1) & 0xFF
-
-        if key == ord('c'):
-            captured_frame = frame.copy()
-            print("[INFO] Da chup khung hinh.")
-            break
-        elif key == ord('q'):
-            print("[INFO] Thoat ma khong chup.")
-            break
-
-    cap.release()
-    cv2.destroyWindow("Camera")
-
-    if captured_frame is None:
-        raise RuntimeError("Không có ảnh chụp từ camera.")
-
-    return captured_frame
-
-# ---------------------------------------------------
-# 3. Lấy ảnh đầu vào (từ file hoặc từ camera)
-# ---------------------------------------------------
-if USE_CAMERA:
-    image = capture_from_camera()
-else:
-    image = cv2.imread(IMAGE_PATH)
-    if image is None:
-        raise FileNotFoundError(f"Không đọc được ảnh: {IMAGE_PATH}")
-
-# ---------------------------------------------------
-# 4. Xử lý tiền xử lý: Gray + Blur + Canny
-# ---------------------------------------------------
 gray    = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
 blurred = cv2.GaussianBlur(gray, (5, 5), 0)
 edged   = cv2.Canny(blurred, 75, 200)
 
-# ---------------------------------------------------
-# 5. Tìm tờ giấy. Nếu không tìm được 4 góc thì fallback
-# ---------------------------------------------------
+
+# 4. Tìm tờ giấy. Nếu không tìm được 4 góc thì fallback
 cnts = cv2.findContours(edged.copy(), cv2.RETR_EXTERNAL,
                         cv2.CHAIN_APPROX_SIMPLE)
 cnts = imutils.grab_contours(cnts)
@@ -116,21 +53,20 @@ else:
     paper  = image.copy()
     warped = gray.copy()
 
-# Chuẩn hóa kích thước
+# chuẩn hóa kích thước cho ổn định
+TARGET_W, TARGET_H = 800, 1200
 paper  = cv2.resize(paper,  (TARGET_W, TARGET_H))
 warped = cv2.resize(warped, (TARGET_W, TARGET_H))
 
-# ---------------------------------------------------
-# 6. Threshold Otsu
-# ---------------------------------------------------
+
+# 5. Threshold Otsu
 thresh = cv2.threshold(
     warped, 0, 255,
     cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU
 )[1]
 
-# ---------------------------------------------------
-# 7. Tìm contour của các ô tròn (bubble)
-# ---------------------------------------------------
+
+# 6. Tìm contour của các ô tròn (bubble)
 cnts = cv2.findContours(thresh.copy(), cv2.RETR_EXTERNAL,
                         cv2.CHAIN_APPROX_SIMPLE)
 cnts = imutils.grab_contours(cnts)
@@ -164,9 +100,8 @@ if len(questionCnts) == 0:
     cv2.destroyAllWindows()
     raise RuntimeError("Không bắt được ô nào – cần xem lại threshold hoặc filter.")
 
-# ---------------------------------------------------
-# 8. Sắp xếp bubble theo hàng/cột
-# ---------------------------------------------------
+
+# 7. Sắp xếp bubble theo hàng/cột
 questionCnts = contours.sort_contours(
     questionCnts, method="top-to-bottom"
 )[0]
@@ -179,7 +114,7 @@ if len(questionCnts) < expected:
 
 # Ngưỡng để quyết định câu có tô hay không
 MIN_ABS_PIXELS = 1200   # ngưỡng tuyệt đối (có thể chỉnh)
-MIN_RATIO      = 1.2    # max phải lớn hơn ô đứng thứ 2 ít nhất 1.2 lần
+MIN_RATIO      = 1.2
 
 correct = 0
 
@@ -215,20 +150,22 @@ for (q, i) in enumerate(np.arange(0, len(questionCnts), CHOICES_PER_Q)):
     if k is None:
         continue
 
-    color = (0, 0, 255)  # mặc định: sai / không tô -> đỏ
+    if not answered:
+        continue
 
-    if answered:
-        # chỉ khi câu này thực sự có tô
-        if k == max_idx:
-            color = (0, 255, 0)
-            correct += 1
+    # Nếu hợp lệ → khoanh xanh nếu đúng, đỏ nếu sai
+    color = (0, 0, 255)
+    if k == max_idx:
+        color = (0, 255, 0)
+        correct += 1
+
+    cv2.drawContours(paper, [cnts_row[k]], -1, color, 3)
 
     # vẽ contour đáp án đúng
     cv2.drawContours(paper, [cnts_row[k]], -1, color, 3)
 
-# ---------------------------------------------------
-# 9. Tính điểm & hiển thị
-# ---------------------------------------------------
+
+# 8. Tính điểm & hiển thị
 score = (correct / float(ROWS)) * 100.0
 print("[INFO] score: {:.2f}%".format(score))
 
